@@ -26,11 +26,11 @@ const monthName = k => pd(k + '-01').toLocaleDateString('en-GB', { month: 'short
 
 // ---------------- storage ----------------
 const DBN = 'farm_on_the_go_v1';
-const STORES = ['kv', 'fields', 'plantings', 'acts', 'harvests', 'sales', 'expenses', 'batches', 'orders', 'sorders', 'dx', 'animals', 'milk', 'herdlog', 'flocks', 'flocklog'];
+const STORES = ['kv', 'fields', 'plantings', 'acts', 'harvests', 'sales', 'expenses', 'batches', 'orders', 'sorders', 'dx', 'animals', 'milk', 'herdlog', 'flocks', 'flocklog', 'growers', 'inputs', 'deliveries'];
 let db; const D = {}; const K = {};
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DBN, 3);
+    const r = indexedDB.open(DBN, 4);
     r.onupgradeneeded = () => { const d = r.result; STORES.forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); }); if (!d.objectStoreNames.contains('_sync')) d.createObjectStore('_sync', { keyPath: 'id' }); };
     r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => rej(r.error);
   });
@@ -50,6 +50,7 @@ async function setK(k, v) { K[k] = v; const loc = (typeof KV_LOCAL !== 'undefine
 const byId = (s, id) => D[s].find(x => x.id === id);
 const prof = () => K.profile || {};
 const isProp = () => prof().role === 'propagator';
+const isCompany = () => prof().role === 'company';
 
 // ---------------- crops, plantings and schedules ----------------
 const crop = id => L.CROP[id] || { id, n: id || 'Crop', e: '🌿', stages: [], tasks: [], problems: [], units: ['kg'], unit: 'kg', first: 0, last: 0, nursery: 0, custom: true };
@@ -208,7 +209,9 @@ const emptyBox = (em, t, s, btn) => '<div class="card empty"><div class="em">' +
 const S = { tab: 'today', view: null, moneyP: 'month', dx: null };
 const FARMER_TABS = [['today', '🏡', 'Today'], ['crops', '🌱', 'My crops'], ['doctor', '🩺', 'Plant doctor'], ['money', '💰', 'Money'], ['more', '☰', 'More']];
 const PROP_TABS = [['today', '🏡', 'Today'], ['batches', '🌱', 'Seedlings'], ['orders', '📥', 'Orders'], ['money', '💰', 'Money'], ['more', '☰', 'More']];
+const COMPANY_TABS = [['growers', '🤝', 'Growers'], ['accounts', '💰', 'Accounts'], ['more', '☰', 'More']];
 function tabsNow() {
+  if (isCompany()) return COMPANY_TABS;
   if (isProp()) return hasAnimals() ? PROP_TABS.slice(0, 3).concat([['animals', '🐄', 'Animals']], PROP_TABS.slice(3)) : PROP_TABS;
   const a = hasAnimals(), c = hasEnt('crops'), t = [FARMER_TABS[0]];
   if (c) t.push(FARMER_TABS[1]);
@@ -223,11 +226,11 @@ function render() {
   if (LOCKED && K.lock) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('backBtn').classList.add('hide'); $('main').innerHTML = lockHtml(); return; }
   if (!K.profile) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('main').innerHTML = welcomeHtml(); return; }
   const tabs = tabsNow();
-  if (S.tab !== 'doctor' && !tabs.some(t => t[0] === S.tab)) S.tab = 'today';
+  if (S.tab !== 'doctor' && !tabs.some(t => t[0] === S.tab)) S.tab = tabs[0][0];
   $('top').classList.remove('hide'); $('tabs').classList.remove('hide');
   const badge = isProp() ? D.orders.filter(o => o.status === 'pending').length : 0;
   $('tabs').innerHTML = tabs.map(t => '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '"><i>' + t[1] + '</i>' + t[2] + (t[0] === 'orders' && badge ? '<span class="dot">' + badge + '</span>' : '') + '</button>').join('');
-  $('roleBtn').textContent = isProp() ? '🌱 Propagator' : '🧑‍🌾 Farmer';
+  $('roleBtn').textContent = isCompany() ? '🤝 Out-grower' : (isProp() ? '🌱 Propagator' : '🧑‍🌾 Farmer');
   let title = 'Farm on the Go', html;
   const v = S.view;
   try {
@@ -247,14 +250,15 @@ function welcomeHtml() {
     '<h2>Who are you?</h2>' +
     '<button class="rolecard ' + (W.role === 'farmer' ? 'on' : '') + '" onclick="A.wRole(\'farmer\')"><i>🧑‍🌾</i><div><b>I am a farmer</b><span class="s">Crop calendars, dairy and poultry records, sales and profit, and a plant doctor.</span></div></button>' +
     '<button class="rolecard ' + (W.role === 'propagator' ? 'on' : '') + '" onclick="A.wRole(\'propagator\')"><i>🌱</i><div><b>I am a propagator</b><span class="s">Seedling batches with ready dates, stock that is ready or about to be, and farmers\' orders to accept or decline.</span></div></button>' +
+    '<button class="rolecard ' + (W.role === 'company' ? 'on' : '') + '" onclick="A.wRole(\'company\')"><i>\ud83e\udd1d</i><div><b>I buy from / sponsor farmers</b><span class="s">Out-grower scheme: give farmers inputs on credit, track each grower\'s crop, record deliveries and balance the account.</span></div></button>' +
     (W.role ? '<h2>About you</h2><div class="card">' +
       fieldHtml({ k: 'w_name', l: 'Your name', req: 1, ph: 'e.g. Jane Wanjiku' }) +
-      fieldHtml({ k: 'w_farm', l: W.role === 'farmer' ? 'Farm name' : 'Nursery name', ph: W.role === 'farmer' ? 'e.g. Wanjiku Farm' : 'e.g. Green Seedlings Nursery' }) +
+      fieldHtml({ k: 'w_farm', l: W.role === 'farmer' ? 'Farm name' : (W.role === 'company' ? 'Company / buyer name' : 'Nursery name'), ph: W.role === 'farmer' ? 'e.g. Wanjiku Farm' : (W.role === 'company' ? 'e.g. Freshco Exporters' : 'e.g. Green Seedlings Nursery') }) +
       fieldHtml({ k: 'w_county', l: 'County / area', ph: 'e.g. Kirinyaga' }) +
       fieldHtml({ k: 'w_phone', l: 'Phone (for WhatsApp)', t: 'tel', ph: '07..' }) +
-      '<div class="fld"><span>' + (W.role === 'farmer' ? 'What do you grow?' : 'What seedlings do you raise?') + ' (tap all that apply)</span><div class="chips" id="wCrops">' +
+      '<div class="fld"><span>' + (W.role === 'farmer' ? 'What do you grow?' : (W.role === 'company' ? 'Crops your growers grow (optional)' : 'What seedlings do you raise?')) + ' (tap all that apply)</span><div class="chips" id="wCrops">' +
       c.map(x => '<button class="chip" data-c="' + x.id + '" onclick="this.classList.toggle(\'on\')">' + x.e + ' ' + esc(x.n) + '</button>').join('') + '</div></div>' +
-      '<div class="fld"><span>Do you also keep? (tap all that apply)</span><div class="chips" id="wEnts"><button class="chip" data-e="dairy" onclick="this.classList.toggle(\'on\')">🐄 Dairy cows</button><button class="chip" data-e="poultry" onclick="this.classList.toggle(\'on\')">🐔 Poultry</button><button class="chip" data-e="'+(W.role === 'farmer' ? 'nursery' : 'crops')+'" onclick="this.classList.toggle(\'on\')">'+(W.role === 'farmer' ? '🌿 A seedling nursery' : '🌱 Crops')+'</button></div></div><div id="wMsg"></div><button class="btn pri wide" onclick="A.wDone()">Start</button></div>' : '') +
+      (W.role === 'company' ? '' : '<div class="fld"><span>Do you also keep? (tap all that apply)</span><div class="chips" id="wEnts"><button class="chip" data-e="dairy" onclick="this.classList.toggle(\'on\')">🐄 Dairy cows</button><button class="chip" data-e="poultry" onclick="this.classList.toggle(\'on\')">🐔 Poultry</button><button class="chip" data-e="'+(W.role === 'farmer' ? 'nursery' : 'crops')+'" onclick="this.classList.toggle(\'on\')">'+(W.role === 'farmer' ? '🌿 A seedling nursery' : '🌱 Crops')+'</button></div></div>') + (W.role === 'company' ? fieldHtml({ k: 'w_price', l: 'Default buy price per kg (KSh)', t: 'num', ph: 'e.g. 85' }) : '') + '<div id="wMsg"></div><button class="btn pri wide" onclick="A.wDone()">Start</button></div>' : '') +
     '<p class="xs" style="text-align:center;margin-top:24px">Your records stay on this phone. Make a backup from More → Backup now and then.</p></div>';
 }
 
@@ -539,7 +543,7 @@ function moreTab() {
     item('🌱', 'My crops', (prof().crops || []).map(c0).join(', ') || 'All crops', 'A.myCrops()') +
     item('📚', 'Crop guide', 'How each crop grows, its care and problems', 'A.openV({t:\'guide\'})') +
     item('🧮', 'Seedling calculator', 'How many seedlings for your land', 'A.calc()') + '</div>';
-  h += '<div class="card list">' + item(prop ? '🧑‍🌾' : '🌱', 'Switch to the ' + (prop ? 'farmer' : 'propagator') + ' side', prop ? 'If you also grow crops' : 'If you also raise seedlings for sale', 'A.switchRole()') +
+  h += '<div class="card list">' + item('\ud83d\udd01', 'Switch side', 'Farmer, propagator or out-grower (buyer)', 'A.switchRole()') +
     item(document.documentElement.dataset.theme === 'light' ? '🌙' : '☀️', document.documentElement.dataset.theme === 'light' ? 'Dark screen' : 'Light screen', 'Light is easier to read in the sun', 'A.theme()') +
     item('🔔', 'Reminders on this phone', K.notify ? 'On - shown when the app is opened' : 'Off', 'A.notify()') +
     item('🔒', 'Screen lock', K.lock ? 'PIN on - asked when the app opens' : 'Off - add a PIN to open the app', 'A.pinSet()') +
@@ -922,7 +926,9 @@ const A = window.A = {
   async wDone() {
     const name = $('f_w_name').value.trim(); if (!name) { $('wMsg').innerHTML = '<div class="note bad">Please enter your name</div>'; return; }
     const crops = [...document.querySelectorAll('#wCrops .chip.on')].map(b => b.dataset.c);
-    await setK('profile', { role: W.role, name, farm: $('f_w_farm').value.trim(), county: $('f_w_county').value.trim(), phone: $('f_w_phone').value.trim(), crops, since: today(), activities: [W.role === 'farmer' ? 'crops' : 'nursery'].concat([...document.querySelectorAll('#wEnts .chip.on')].map(b => b.dataset.e)) });
+    await setK('profile', W.role === 'company'
+      ? { role: 'company', name, farm: $('f_w_farm').value.trim(), county: $('f_w_county').value.trim(), phone: $('f_w_phone').value.trim(), price: num(($('f_w_price') || {}).value || ''), since: today() }
+      : { role: W.role, name, farm: $('f_w_farm').value.trim(), county: $('f_w_county').value.trim(), phone: $('f_w_phone').value.trim(), crops, since: today(), activities: [W.role === 'farmer' ? 'crops' : 'nursery'].concat([...document.querySelectorAll('#wEnts .chip.on')].map(b => b.dataset.e)) });
     S.tab = 'today'; render(); toast('Welcome to Farm on the Go');
   },
   profile() {
@@ -930,10 +936,12 @@ const A = window.A = {
     form('Your details', [{ k: 'name', l: 'Your name', v: p.name, req: 1 }, { k: 'farm', l: isProp() ? 'Nursery name' : 'Farm name', v: p.farm }, { k: 'county', l: 'County / area', v: p.county }, { k: 'phone', l: 'Phone', t: 'tel', v: p.phone }], async o => { await setK('profile', Object.assign({}, p, o)); });
   },
   async switchRole() {
-    const to = isProp() ? 'farmer' : 'propagator';
-    if (!await ask('Switch to the ' + to + ' side? Your records on both sides are kept - you can switch back any time from More.', 'Switch')) return;
-    await setK('profile', Object.assign({}, prof(), { role: to })); go('today'); toast('Now on the ' + to + ' side');
+    const cur = prof().role;
+    const roles = [['farmer', '\ud83e\uddd1\u200d\ud83c\udf3e Farmer side'], ['propagator', '\ud83c\udf31 Propagator side'], ['company', '\ud83e\udd1d Out-grower / buyer side']];
+    const body = roles.filter(r => r[0] !== cur).map(r => '<button class="btn wide" style="margin-bottom:8px" onclick="A.doSwitch(\'' + r[0] + '\')">' + r[1] + '</button>').join('') + '<p class="s">Your records on every side are kept - switch back any time.</p>';
+    sheet('Switch side', body, { noFocus: true });
   },
+  async doSwitch(to) { await setK('profile', Object.assign({}, prof(), { role: to })); closeAll(); go(to === 'company' ? 'growers' : 'today'); toast('Switched'); },
   theme() { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; try { localStorage.setItem('fog_theme', t); } catch (e) {} render(); },
   // ----- fields -----
   fields() {
@@ -1905,3 +1913,149 @@ try { Object.assign(window.A, { language: langSheet, setLang }); } catch (e) {}
 /* Privacy cover: blank the screen when the app is backgrounded so figures/PIN don't
    show in the phone's recents preview. Web apps can't block deliberate screenshots. */
 (function(){if(window.__privacyCover)return;window.__privacyCover=true;var c=document.createElement('div');c.id='privacyCover';c.setAttribute('aria-hidden','true');c.style.cssText='position:fixed;inset:0;z-index:2147483647;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0e1512;color:#eef5f1;font:600 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px';c.innerHTML='<div style="font-size:40px">\u{1F512}</div><div>Protected</div><div style="font-size:12px;opacity:.6;max-width:260px">Screen hidden while the app is in the background</div>';function mount(){if(!c.isConnected&&document.body)document.body.appendChild(c);}function show(){mount();c.style.display='flex';}function hide(){c.style.display='none';}document.addEventListener('visibilitychange',function(){document.hidden?show():hide();});window.addEventListener('pagehide',show);window.addEventListener('pageshow',hide);if(document.body)mount();else document.addEventListener('DOMContentLoaded',mount);})();
+
+// ================= out-grower / buyer company side (build: multi-grower contract tracking) =================
+(function () {
+  const PRICE_DEFAULT = () => num(prof().price) || 0;
+  const growerPlanting = g => g && (g.pid ? byId('plantings', g.pid) : D.plantings.find(p => p.grower === g.id));
+  const growerInputs = gid => D.inputs.filter(x => x.grower === gid);
+  const growerDeliveries = gid => D.deliveries.filter(x => x.grower === gid);
+  function dVal(x) { return x.value != null && x.value !== '' ? num(x.value) : num(x.kg) * num(x.price); }
+  function growerLedger(gid) {
+    const inCost = growerInputs(gid).reduce((s, x) => s + num(x.cost), 0);
+    const dels = growerDeliveries(gid);
+    const kg = dels.reduce((s, x) => s + num(x.kg), 0);
+    const produce = dels.reduce((s, x) => s + dVal(x), 0);
+    return { inCost, kg, produce, balance: produce - inCost };
+  }
+
+  function growerRow(g) {
+    const p = growerPlanting(g), l = growerLedger(g.id);
+    const st = p ? (age(p) >= 0 ? 'Day ' + age(p) + ' · ' + stageOf(p).name : 'Planned') : 'No planting';
+    const bal = l.balance;
+    return '<div class="li" onclick="A.openGrower(\'' + g.id + '\')" style="cursor:pointer"><div class="em">🫛</div><div class="grow"><div class="t">' + esc(g.name) + '</div><div class="s">' + esc(st) + (g.acreage ? ' · ' + fmtN(g.acreage) + ' acre' : '') + '</div></div><div style="text-align:right"><div class="v ' + (bal >= 0 ? 'pos' : 'neg') + '" style="font-weight:700">' + ksh(bal) + '</div><div class="xs">' + (bal >= 0 ? 'to pay' : 'owes') + '</div></div></div>';
+  }
+  function companyGrowers() {
+    const gs = D.growers.filter(g => g.status !== 'ended').sort((a, b) => (a.name || '') < (b.name || '') ? -1 : 1);
+    let tIn = 0, tProd = 0; D.growers.forEach(g => { const l = growerLedger(g.id); tIn += l.inCost; tProd += l.produce; });
+    let h = '<div class="quick"><button onclick="A.newGrower()"><i>➕</i>Add grower</button></div>';
+    h += '<div class="grid3" style="margin:12px 0"><div class="stat"><div class="s">Growers</div><div class="v">' + gs.length + '</div></div><div class="stat"><div class="s">Inputs issued</div><div class="v">' + ksh(tIn) + '</div></div><div class="stat"><div class="s">Produce value</div><div class="v pos">' + ksh(tProd) + '</div></div></div>';
+    if (!gs.length) return ['Growers', h + emptyBox('🤝', 'No growers yet', 'Add the farmers you have contracted. For each one you issue inputs on credit, track the crop, record deliveries and see the balance.', '<button class="btn pri" onclick="A.newGrower()">Add your first grower</button>')];
+    h += '<div class="card list">' + gs.map(growerRow).join('') + '</div>';
+    return ['Growers', h];
+  }
+  function companyAccounts() {
+    const rows = D.growers.map(g => ({ g, l: growerLedger(g.id) }));
+    let tIn = 0, tProd = 0, tKg = 0; rows.forEach(r => { tIn += r.l.inCost; tProd += r.l.produce; tKg += r.l.kg; });
+    let h = '<div class="grid3"><div class="stat"><div class="s">Inputs issued</div><div class="v">' + ksh(tIn) + '</div></div><div class="stat"><div class="s">Produce value</div><div class="v pos">' + ksh(tProd) + '</div></div><div class="stat"><div class="s">Net</div><div class="v ' + ((tProd - tIn) >= 0 ? 'pos' : 'neg') + '">' + ksh(tProd - tIn) + '</div></div></div>';
+    h += '<div class="note">Across all growers: <b>' + fmtN(tKg) + ' kg</b> delivered. Produce value minus inputs issued is what you still owe growers (or what they owe you).</div>';
+    h += '<h2>By grower</h2>';
+    h += rows.length ? '<div class="card list">' + rows.sort((a, b) => a.l.balance - b.l.balance).map(({ g, l }) => '<div class="li" onclick="A.openGrower(\'' + g.id + '\')" style="cursor:pointer"><div class="grow"><div class="t">' + esc(g.name) + '</div><div class="s">in ' + ksh(l.inCost) + ' · out ' + ksh(l.produce) + '</div></div><div class="v ' + (l.balance >= 0 ? 'pos' : 'neg') + '" style="font-weight:700">' + ksh(l.balance) + '</div></div>').join('') + '</div>' : '<div class="card s">No growers yet.</div>';
+    return ['Accounts', h];
+  }
+  const inputRow = x => '<div class="li"><div class="em">📦</div><div class="grow"><div class="t">' + esc(x.item) + (num(x.qty) ? ' · ' + fmtN(x.qty) + ' ' + esc(x.unit || '') : '') + '</div><div class="s">' + fmtD(x.date) + (x.notes ? ' · ' + esc(x.notes) : '') + '</div></div><div style="text-align:right"><div class="v">' + ksh(num(x.cost)) + '</div><button class="btn sm" onclick="A.editInput(\'' + x.id + '\')">Edit</button></div></div>';
+  const deliveryRow = x => '<div class="li"><div class="em">🧺</div><div class="grow"><div class="t">' + fmtN(num(x.kg)) + ' kg' + (x.grade ? ' · ' + esc(x.grade) : '') + '</div><div class="s">' + fmtD(x.date) + ' · @ ' + ksh(num(x.price)) + '/kg</div></div><div style="text-align:right"><div class="v pos">' + ksh(dVal(x)) + '</div><button class="btn sm" onclick="A.editDelivery(\'' + x.id + '\')">Edit</button></div></div>';
+
+  VIEWS.grower = v => {
+    const g = byId('growers', v.id); if (!g) return ['Grower', '<div class="note">This grower was removed.</div>'];
+    const p = growerPlanting(g), l = growerLedger(g.id), ph = p ? phiUntil(p.id) : null;
+    let h = '<div class="card"><div class="row"><div class="em">🤝</div><div class="grow"><div class="t">' + esc(g.name) + '</div><div class="s">' + (g.phone ? esc(g.phone) + ' · ' : '') + (g.county ? esc(g.county) + ' · ' : '') + (g.acreage ? fmtN(g.acreage) + ' acre' : '') + '</div></div><button class="btn sm" onclick="A.editGrower(\'' + g.id + '\')">Edit</button></div>';
+    if (g.phone) h += '<a class="btn wide" style="margin-top:8px" href="' + waLink(g.phone, 'Hello ' + g.name) + '" target="_blank" rel="noopener">💬 WhatsApp ' + esc(g.name) + '</a>';
+    h += '</div>';
+    if (p) {
+      const a = age(p), st = stageOf(p);
+      h += '<div class="card"><div class="row"><div class="grow"><div class="t">' + esc(cropName(p)) + (p.variety ? ' · ' + esc(p.variety) : '') + '</div><div class="s">' + (a >= 0 ? 'Day ' + a + ' · ' + st.name : 'Planned - planting ' + rel(p.date)) + '</div></div><button class="btn sm" onclick="A.openV({t:\'planting\',id:\'' + p.id + '\'})">Calendar</button></div>';
+      if (ph) h += '<div class="note bad" style="margin-top:8px"><b>⚠️ Do not harvest before ' + fmtD(ph.until) + '</b> - waiting period after ' + esc(ph.prod) + '.</div>';
+      h += '<div class="quick" style="margin-top:8px"><button onclick="A.newAct(\'' + p.id + '\')"><i>🧴</i>Spray / feed</button><button onclick="A.newAct(\'' + p.id + '\',{type:\'scout\'})"><i>🔍</i>Scout / issue</button><button onclick="A.doctorFor(\'' + p.id + '\')"><i>🩺</i>Sick plant</button></div></div>';
+    } else {
+      h += '<div class="card">' + emptyBox('🌱', 'No crop set', 'Add the planting (crop and date) to track the calendar and activities.', '<button class="btn pri" onclick="A.growerPlant(\'' + g.id + '\')">Add planting</button>') + '</div>';
+    }
+    const ins = growerInputs(g.id).sort((a, b) => a.date < b.date ? 1 : -1);
+    h += '<h2>Inputs issued (on credit)</h2><div class="quick"><button onclick="A.issueInput(\'' + g.id + '\')"><i>📦</i>Issue input</button></div>';
+    h += ins.length ? '<div class="card list">' + ins.map(inputRow).join('') + '</div><div class="note">Total issued: <b>' + ksh(l.inCost) + '</b></div>' : '<div class="card s">Nothing issued yet.</div>';
+    const dels = growerDeliveries(g.id).sort((a, b) => a.date < b.date ? 1 : -1);
+    h += '<h2>Deliveries</h2><div class="quick"><button onclick="A.newDelivery(\'' + g.id + '\')"><i>🧺</i>Record delivery</button></div>';
+    h += dels.length ? '<div class="card list">' + dels.map(deliveryRow).join('') + '</div><div class="note">Delivered: <b>' + fmtN(l.kg) + ' kg</b> · Produce value: <b>' + ksh(l.produce) + '</b></div>' : '<div class="card s">No deliveries yet.</div>';
+    h += '<h2>Account</h2><div class="card"><div class="row"><div class="grow">Produce value</div><div class="v pos">' + ksh(l.produce) + '</div></div><div class="row"><div class="grow">Less inputs issued</div><div class="v">− ' + ksh(l.inCost) + '</div></div><div class="row" style="border-top:1px solid var(--line);margin-top:6px;padding-top:8px"><div class="grow"><b>' + (l.balance >= 0 ? 'To pay the grower' : 'Grower still owes') + '</b></div><div class="v ' + (l.balance >= 0 ? 'pos' : 'neg') + '" style="font-weight:800">' + ksh(Math.abs(l.balance)) + '</div></div></div>';
+    h += '<div class="btns" style="margin-top:16px"><button class="btn bad" onclick="A.removeGrower(\'' + g.id + '\')">Remove grower</button></div>';
+    return [g.name, h];
+  };
+
+  TABS.growers = companyGrowers;
+  TABS.accounts = companyAccounts;
+
+  Object.assign(A, {
+    openGrower(id) { openView({ t: 'grower', id }); },
+    newGrower() { A.editGrower(null); },
+    editGrower(id) {
+      const g = id ? byId('growers', id) : null, v = g || {};
+      const fields = [
+        { k: 'name', l: 'Grower name', v: v.name, req: 1, ph: 'e.g. John Mwangi' },
+        { k: 'phone', l: 'Phone (WhatsApp)', t: 'tel', v: v.phone, ph: '07..' },
+        { k: 'county', l: 'Village / area', v: v.county, ph: 'e.g. Mwea' },
+        { k: 'acreage', l: 'Acres under crop', t: 'num', v: v.acreage, ph: 'e.g. 0.5' }
+      ];
+      if (!g) {
+        fields.push({ k: 'variety', l: 'Variety', v: '', ph: 'e.g. Star 2054' });
+        fields.push({ k: 'date', l: 'Planting date', t: 'date', v: today(), req: 1 });
+        fields.push({ k: 'price', l: 'Buy price per kg (KSh)', t: 'num', v: PRICE_DEFAULT() || '', ph: 'e.g. 85' });
+      }
+      form(g ? 'Edit grower' : 'Add grower', fields, async o => {
+        if (g) { Object.assign(g, { name: o.name, phone: o.phone, county: o.county, acreage: o.acreage }); await save('growers', g); return; }
+        const gid = uid();
+        const p = await save('plantings', { id: uid(), crop: 'french_beans', variety: o.variety, date: o.date || today(), area: o.acreage, grower: gid, side: 'company', name: o.name + ' - French beans' });
+        await save('growers', { id: gid, name: o.name, phone: o.phone, county: o.county, acreage: o.acreage, price: num(o.price) || PRICE_DEFAULT(), crop: 'french_beans', pid: p.id, date: o.date || today(), status: 'active' });
+        openView({ t: 'grower', id: gid });
+      });
+    },
+    growerPlant(gid) {
+      const g = byId('growers', gid); if (!g) return;
+      form('Add planting', [
+        { k: 'variety', l: 'Variety', v: '', ph: 'e.g. Star 2054' },
+        { k: 'date', l: 'Planting date', t: 'date', v: today(), req: 1 }
+      ], async o => {
+        const p = await save('plantings', { id: uid(), crop: 'french_beans', variety: o.variety, date: o.date, area: g.acreage, grower: gid, side: 'company', name: g.name + ' - French beans' });
+        g.pid = p.id; await save('growers', g);
+      });
+    },
+    issueInput(gid, id) {
+      const x = id ? byId('inputs', id) : null, v = x || { grower: gid, date: today(), unit: 'kg' };
+      form(x ? 'Edit input' : 'Issue input', [
+        { k: 'item', l: 'Input', t: 'select', o: ['Seed', 'Fertilizer (planting)', 'Fertilizer (top dress)', 'Fungicide', 'Insecticide', 'Foliar feed', 'Other'].map(i => [i, i]), v: v.item || 'Seed', req: 1 },
+        { k: 'qty', l: 'Quantity', t: 'num', v: v.qty, ph: 'e.g. 5' },
+        { k: 'unit', l: 'Unit', t: 'select', o: ['kg', 'g', 'L', 'ml', 'packet', 'bag', 'tin'].map(u => [u, u]), v: v.unit || 'kg' },
+        { k: 'cost', l: 'Value (KSh) - charged to the grower', t: 'num', v: v.cost, req: 1 },
+        { k: 'date', l: 'Date issued', t: 'date', v: v.date, req: 1 },
+        { k: 'notes', l: 'Notes', t: 'area', v: v.notes }
+      ], async o => { await save('inputs', Object.assign(x || { id: uid(), grower: gid }, o)); },
+        { del: x ? (async () => { await remove('inputs', id); }) : null });
+    },
+    editInput(id) { const x = byId('inputs', id); if (x) A.issueInput(x.grower, id); },
+    newDelivery(gid, id) {
+      const x = id ? byId('deliveries', id) : null, g = byId('growers', gid) || {};
+      const v = x || { grower: gid, date: today(), price: g.price || PRICE_DEFAULT() };
+      form(x ? 'Edit delivery' : 'Record delivery', [
+        { k: 'kg', l: 'Kilograms delivered', t: 'num', v: v.kg, req: 1, ph: 'e.g. 42' },
+        { k: 'grade', l: 'Grade', t: 'select', o: ['', 'Export', 'Reject', 'Mixed'].map(gg => [gg, gg || 'Not graded']), v: v.grade },
+        { k: 'price', l: 'Price per kg (KSh)', t: 'num', v: v.price, req: 1 },
+        { k: 'date', l: 'Date', t: 'date', v: v.date, req: 1 },
+        { k: 'notes', l: 'Notes', t: 'area', v: v.notes }
+      ], async o => { const rec = Object.assign(x || { id: uid(), grower: gid }, o); rec.value = num(o.kg) * num(o.price); await save('deliveries', rec); },
+        { del: x ? (async () => { await remove('deliveries', id); }) : null });
+    },
+    editDelivery(id) { const x = byId('deliveries', id); if (x) A.newDelivery(x.grower, id); },
+    async removeGrower(id) {
+      if (!await ask('Remove this grower and all their records? This cannot be undone.', 'Remove', 'Keep', true)) return;
+      const g = byId('growers', id);
+      if (g && g.pid) {
+        for (const a of D.acts.filter(a => a.pid === g.pid)) await remove('acts', a.id);
+        for (const hh of D.harvests.filter(h => h.pid === g.pid)) await remove('harvests', hh.id);
+        await remove('plantings', g.pid);
+      }
+      for (const x of growerInputs(id)) await remove('inputs', x.id);
+      for (const x of growerDeliveries(id)) await remove('deliveries', x.id);
+      await remove('growers', id);
+      back(); toast('Grower removed');
+    }
+  });
+})();
