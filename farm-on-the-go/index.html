@@ -25,7 +25,8 @@
 :root[data-theme="light"] { --bg:#f3f6f2; --bg2:#e8efe9; --card:#ffffff; --card2:#f5f8f5; --line:#dbe4dd; --text:#13211a; --muted:#5a6b61; --accent:#c9811a; --green:#1f9a5f; --red:#cf4337; --blue:#2a7fc0; --purple:#7a4fc9; --shadow:0 4px 16px rgba(20,40,30,.10); }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-body { overflow-x:hidden; min-height:100vh; background:radial-gradient(900px 500px at 85% -10%, rgba(76,195,138,.14), transparent 60%), radial-gradient(700px 400px at -10% 10%, rgba(232,163,61,.10), transparent 60%), var(--bg); background-attachment:fixed; }
+body { overflow-x:hidden; min-height:100vh; background:radial-gradient(900px 500px at 85% -10%, rgba(76,195,138,.14), transparent 60%), radial-gradient(700px 400px at -10% 10%, rgba(232,163,61,.10), transparent 60%), linear-gradient(rgba(13,22,17,.80), rgba(13,22,17,.92)), url('site/app-bg.jpg') center top/cover no-repeat, var(--bg); background-attachment:fixed; }
+  :root[data-theme="light"] body { background:radial-gradient(900px 500px at 85% -10%, rgba(76,195,138,.14), transparent 60%), radial-gradient(700px 400px at -10% 10%, rgba(232,163,61,.10), transparent 60%), var(--bg); }
 button, input, select, textarea { font:inherit; color:inherit; }
 .hide { display:none !important; }
 header.top { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:10px; padding:12px 16px calc(10px) ; padding-top:calc(12px + env(safe-area-inset-top)); background:color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
