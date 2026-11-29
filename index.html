@@ -19,11 +19,15 @@
   a.app b { display:block; font-size:18px; }
   a.app span { color:var(--muted); font-size:14px; }
   footer { margin-top:auto; padding-top:40px; color:var(--muted); font-size:13px; }
+  .hero { width:100%; max-width:720px; border-radius:20px; overflow:hidden; position:relative; margin-bottom:28px; background:#13201a; box-shadow:0 8px 30px rgba(0,0,0,.25); }
+  .hero img { width:100%; height:230px; object-fit:cover; object-position:center 38%; display:block; }
+  .hero .cap { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end; padding:22px; background:linear-gradient(to top, rgba(8,14,11,.85), rgba(8,14,11,.1) 55%, rgba(8,14,11,.4)); }
+  .hero .cap h1 { color:#fff; margin:0 0 6px; font-size:32px; }
+  .hero .cap p { color:#edf3ef; margin:0; max-width:560px; font-size:14.5px; }
 </style>
 </head>
 <body>
-  <h1>DukaGO</h1>
-  <p class="lead">A till for every shop, a hospital system for every clinic and a farm book for every farmer - on any phone, tablet or computer, online or offline.</p>
+  <div class="hero"><img src="/farm-on-the-go/site/hero-farm.jpg" alt="A green Kenyan farm with avocado trees"><div class="cap"><h1>DukaGO</h1><p>A till for every shop, a hospital system for every clinic and a farm book for every farmer - on any phone, tablet or computer, online or offline.</p></div></div>
   <div class="apps">
     <a class="app" href="/my-dukago-pos/"><img src="/my-dukago-pos/icons/icon-192-v4.png" alt=""><div><b>My DukaGO POS</b><span>Sell, take M-Pesa, manage stock and see the day's money</span></div></a>
     <a class="app" href="/clinic-on-the-go/"><img src="/clinic-on-the-go/icons/icon-192-c1.png" alt=""><div><b>Clinic on the Go</b><span>Reception to cashier - patients, lab, pharmacy and MOH reports</span></div></a>
