@@ -357,7 +357,7 @@ VIEWS.planting = v => {
   h += '<div class="btns" style="margin-top:16px">' + (p.status === 'ended' ? '<button class="btn" onclick="A.reopenPlanting(\'' + p.id + '\')">Reopen planting</button>' : '<button class="btn" onclick="A.endPlanting(\'' + p.id + '\')">End this planting</button>') + '</div>';
   return [cropName(p), h];
 };
-function actRow(x) { return '<div class="li"><div class="em">' + ttIcon(x.type) + '</div><div class="grow"><div class="t">' + esc(x.title || ttName(x.type)) + '</div><div class="s">' + fmtD(x.date) + (x.product ? ' · ' + esc(x.product) : '') + (x.rate ? ' · ' + esc(x.rate) : '') + (num(x.phi) ? ' · PHI ' + num(x.phi) + ' d' : '') + (num(x.cost) ? ' · ' + ksh(num(x.cost)) : '') + '</div>' + (x.notes ? '<div class="xs">' + esc(x.notes) + '</div>' : '') + '</div><button class="btn sm" onclick="A.editAct(\'' + x.id + '\')">Edit</button></div>'; }
+function actRow(x) { return '<div class="li">' + (x.photo ? '<img class="thumb" src="' + x.photo + '" alt="">' : '<div class="em">' + ttIcon(x.type) + '</div>') + '<div class="grow"><div class="t">' + esc(x.title || ttName(x.type)) + '</div><div class="s">' + fmtD(x.date) + (x.product ? ' · ' + esc(x.product) : '') + (x.rate ? ' · ' + esc(x.rate) : '') + (num(x.phi) ? ' · PHI ' + num(x.phi) + ' d' : '') + (num(x.cost) ? ' · ' + ksh(num(x.cost)) : '') + '</div>' + (x.notes ? '<div class="xs">' + esc(x.notes) + '</div>' : '') + '</div><button class="btn sm" onclick="A.editAct(\'' + x.id + '\')">Edit</button></div>'; }
 function saleRow(s) { const bal = saleTotal(s) - salePaid(s); return '<div class="li"><div class="em">🧾</div><div class="grow"><div class="t">' + (s.qty ? fmtN(num(s.qty)) + ' ' + esc(s.unit || '') + ' · ' : '') + esc(s.buyer || 'Sale') + '</div><div class="s">' + fmtD(s.date) + ' · ' + esc({ cash: 'Cash', mpesa: 'M-Pesa', credit: 'Credit', bank: 'Bank' }[s.pay] || s.pay || '') + (bal > 0.5 ? ' · <b class="neg">owes ' + ksh(bal) + '</b>' : '') + '</div></div><b class="pos">' + ksh(saleTotal(s)) + '</b><button class="btn sm" onclick="A.editSale(\'' + s.id + '\')">Edit</button></div>'; }
 function expRow(e) { const p = e.pid && byId('plantings', e.pid), b = e.batch && byId('batches', e.batch); return '<div class="li"><div class="em">💸</div><div class="grow"><div class="t">' + esc(e.cat) + '</div><div class="s">' + fmtD(e.date) + (p ? ' · ' + esc(cropName(p)) : b ? ' · ' + esc(bName(b)) : '') + (e.notes ? ' · ' + esc(e.notes) : '') + '</div></div><b>' + ksh(num(e.amount)) + '</b><button class="btn sm" onclick="A.editExpense(\'' + e.id + '\')">Edit</button></div>'; }
 function probCard(id, open) {
@@ -1021,8 +1021,9 @@ const A = window.A = {
       { k: 'cost', l: 'Cost (KSh) - adds to your expenses', t: 'num', v: v.cost },
       { k: 'notes', l: 'Notes (weather, what you saw)', t: 'area', v: v.notes }
     ];
-    form(a ? 'Edit record' : 'Record an activity', fields, async o => {
+    form(a ? 'Edit record' : 'Record an activity', fields, async (o, ov) => {
       const rec = Object.assign(a || { id: uid(), taskKey: v.taskKey }, o);
+      rec.photo = (ov && ov._photo) ? ov._photo() : (rec.photo || null);
       if (!rec.title) rec.title = ttName(rec.type);
       await save('acts', rec);
       // its cost is one expense, kept in step with the record
@@ -1031,9 +1032,13 @@ const A = window.A = {
       else if (ex) await remove('expenses', ex.id);
       if (rec.taskKey) { const p = byId('plantings', rec.pid); if (p) { p.done = p.done || {}; p.done[rec.taskKey] = 'done'; await save('plantings', p); } }
       toast('Saved'); if (thenHarvest) setTimeout(() => A.newHarvest(rec.pid), 50);
-    }, { del: a ? async () => { const ex = D.expenses.find(e => e.act === a.id); if (ex) await remove('expenses', ex.id); await remove('acts', a.id); } : null, onOpen: ov => {
+    }, { top: '<div class="fld" style="display:block"><span>Photo evidence (optional)</span><div id="actPhotoUI"></div></div><input type="file" id="actPhotoFile" accept="image/*" capture="environment" class="hide">', del: a ? async () => { const ex = D.expenses.find(e => e.act === a.id); if (ex) await remove('expenses', ex.id); await remove('acts', a.id); } : null, onOpen: ov => {
       const upd = () => { const t = $('f_type').value, chem = t === 'spray' || t === 'fertilise'; ['product', 'ai', 'rate'].forEach(k => $('w_' + k).classList.toggle('hide', !chem)); $('w_phi').classList.toggle('hide', t !== 'spray'); };
       on(ov, '#f_type', 'change', upd); upd();
+      let photo = v.photo || null; const pui = ov.querySelector('#actPhotoUI'), pfile = ov.querySelector('#actPhotoFile');
+      const pdraw = () => { pui.innerHTML = (photo ? '<img class="photo" src="' + photo + '" alt="">' : '') + '<div class="btns" style="margin-top:6px"><button type="button" class="btn sm" id="actPhotoBtn">\ud83d\udcf7 ' + (photo ? 'Change' : 'Add a photo') + '</button>' + (photo ? '<button type="button" class="btn sm" id="actPhotoRm">Remove</button>' : '') + '</div>'; pui.querySelector('#actPhotoBtn').onclick = () => pfile.click(); const rm = pui.querySelector('#actPhotoRm'); if (rm) rm.onclick = () => { photo = null; pdraw(); }; };
+      pfile.onchange = async () => { const f = pfile.files[0]; if (!f) return; try { photo = await shrink(f, 1000, 0.7); pdraw(); } catch (e) { toast(e.message || 'Not a photo'); } };
+      pdraw(); ov._photo = () => photo;
       if (thenHarvest) $('formMsg').innerHTML = '<div class="note">Save this, then record how much you harvested.</div>'; } });
   },
   // ----- harvests -----
