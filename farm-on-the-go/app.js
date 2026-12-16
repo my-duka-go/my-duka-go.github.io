@@ -223,6 +223,7 @@ function go(tab) { S.tab = tab; S.view = null; render(); window.scrollTo(0, 0); 
 function openView(v) { S.view = v; history.pushState({ view: 1 }, ''); render(); window.scrollTo(0, 0); }
 function back() { history.back(); }
 function render() {
+  if (PA.show) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('backBtn').classList.add('hide'); $('main').innerHTML = PA.token ? platformConsoleHtml() : platformLoginHtml(); return; }
   if (LOCKED && K.lock) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('backBtn').classList.add('hide'); $('main').innerHTML = lockHtml(); return; }
   if (!K.profile) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('main').innerHTML = welcomeHtml(); return; }
   if (sess() && licenseBlocked()) { $('top').classList.add('hide'); $('tabs').classList.add('hide'); $('backBtn').classList.add('hide'); $('main').innerHTML = licenseScreenHtml(); return; }
@@ -246,6 +247,7 @@ function render() {
 let W = { role: null };
 let LOCKED = false, PINBUF = '', PINERR = '';
 let LICENSE = null;
+let PA = { show: false, token: null, name: null, id: null, tab: 'pay', farms: [], reqs: [] };
 function welcomeHtml() {
   const c = L.CROPS;
   return '<div class="welcome"><img class="logo" src="icons/icon-192-f1.png" alt=""><h1>Farm on the Go</h1><p class="lead">Plan, record and sell - on your phone, even with no internet.</p>' +
@@ -1336,6 +1338,9 @@ function initSW() {
   let _hidAt = 0;
   document.addEventListener('visibilitychange', () => { if (document.hidden) { _hidAt = Date.now(); } else if (K.lock && !LOCKED && _hidAt && Date.now() - _hidAt > 60000) { LOCKED = true; PINBUF = ''; PINERR = ''; closeAll(); render(); } });
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { if (S.view) { S.view = null; } go(b.dataset.tab); } });
+  (function () { let n = 0, t = 0; const el = $('title'); if (el) el.addEventListener('click', () => { const now = Date.now(); n = (now - t < 3000) ? n + 1 : 1; t = now; if (n >= 5) { n = 0; PA.show = true; render(); } }); })();
+  window.addEventListener('hashchange', () => { if (location.hash === '#admin' && !PA.show) { PA.show = true; render(); } });
+  if (location.hash === '#admin') PA.show = true;
   try { await openDB(); await loadAll(); } catch (e) { $('main').innerHTML = '<div class="note bad" style="margin:20px">This phone\'s browser storage is not available (' + esc(e.message || e) + '). Open the app in Chrome, not in a private window.</div>'; return; }
   if (K.lock) LOCKED = true;
   render(); initSW(); setTimeout(() => remindNow(false), 2500);
@@ -1610,6 +1615,135 @@ async function licensePay() {
   await refreshLicense();
 }
 try { Object.assign(window.A, { refreshLicense, licensePay, licensePaySheet }); } catch (e) {}
+
+// ================= platform admin (super admin) =================
+// Entry: tap the screen title 5 times, or open .../farm-on-the-go/#admin
+async function platformFetch(path, opts) {
+  opts = opts || {};
+  const payload = { token: PA.token, method: opts.method || 'GET', path };
+  if (opts.jsonBody !== undefined) payload.body = opts.jsonBody;
+  if (opts.prefer) payload.prefer = opts.prefer;
+  const r = await fetch(SB_URL + '/functions/v1/platform-rest', {
+    method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (r.status === 401) { PA.token = null; }
+  const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = txt; }
+  return { ok: r.ok, status: r.status, data: j };
+}
+function platformLoginHtml() {
+  return '<div class="welcome" style="max-width:420px"><img class="logo" src="icons/icon-192-f1.png" alt=""><h1>Platform Admin</h1>' +
+    '<p class="lead">Enter your administrator PIN.</p><div class="card" style="text-align:left">' +
+    '<div class="fld"><span>Admin PIN</span><input id="paPin" type="password" inputmode="numeric" maxlength="12"></div><div id="paMsg"></div>' +
+    '<button class="btn pri wide" onclick="A.platformLogin()">Sign in</button></div>' +
+    '<button class="btn wide" style="margin-top:10px" onclick="A.platformClose()">Close</button></div>';
+}
+async function platformLogin() {
+  const pin = ($('paPin') && $('paPin').value || '').trim();
+  const msg = m => { const x = $('paMsg'); if (x) x.innerHTML = '<div class="note bad">' + esc(m) + '</div>'; };
+  if (!pin) return msg('Enter the PIN');
+  let j = {};
+  try {
+    const r = await fetch(SB_URL + '/functions/v1/super-admin-login', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+    j = await r.json().catch(() => ({}));
+  } catch (e) { return msg('No internet - try again'); }
+  if (!j.ok || !j.token) return msg(j.error || 'Incorrect PIN');
+  PA.token = j.token; PA.name = j.name; PA.id = j.id; PA.tab = 'pay';
+  render(); loadPlatform();
+}
+async function loadPlatform() {
+  try {
+    const f = await platformFetch('farms?select=id,name,phone,plan,license_status,license_expires_at,active&order=created_at.desc&limit=500');
+    PA.farms = Array.isArray(f.data) ? f.data : [];
+    const q = await platformFetch('license_payment_requests?status=eq.pending&select=*&order=requested_at.desc&limit=200');
+    PA.reqs = Array.isArray(q.data) ? q.data : [];
+  } catch (e) {}
+  render();
+}
+function platformClose() { PA.show = false; PA.token = null; if (location.hash === '#admin') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; } } render(); }
+function platformTab(t) { PA.tab = t; render(); }
+function platformConsoleHtml() {
+  const tab = PA.tab;
+  const tb = (id, lbl) => '<button class="btn ' + (tab === id ? 'pri' : '') + '" style="flex:1" onclick="A.platformTab(\'' + id + '\')">' + lbl + '</button>';
+  const body = tab === 'farms' ? paFarmsHtml() : (tab === 'pin' ? paPinHtml() : paPayHtml());
+  return '<div style="max-width:560px;margin:0 auto">' +
+    '<div class="row" style="margin-bottom:10px"><div class="grow"><div class="t">Platform Admin</div><div class="s">' + esc(PA.name || '') + '</div></div><button class="btn" onclick="A.platformClose()">Close</button></div>' +
+    '<div class="row" style="gap:6px;margin-bottom:12px">' + tb('pay', 'Payments' + (PA.reqs && PA.reqs.length ? ' (' + PA.reqs.length + ')' : '')) + tb('farms', 'Farms') + tb('pin', 'PIN') + '</div>' + body + '</div>';
+}
+function paPayHtml() {
+  if (!PA.reqs || !PA.reqs.length) return '<div class="note">No payments waiting to be confirmed.</div>';
+  return PA.reqs.map(r => '<div class="card"><div class="t">' + esc(r.farm_name || r.farm_id) + '</div>' +
+    '<div class="s">' + licMoney(r.amount) + ' &middot; ' + (r.cycle === 'yearly' ? '1 year' : ((r.months || 1) + ' month(s)')) + ' &middot; code <b>' + esc(r.mpesa_code || '') + '</b></div>' +
+    '<div class="xs">sent ' + (r.requested_at ? new Date(r.requested_at).toLocaleString() : '') + '</div>' +
+    '<div class="row" style="gap:8px;margin-top:8px"><button class="btn pri" style="flex:1" onclick="A.paConfirm(\'' + r.id + '\')">Confirm</button><button class="btn" style="flex:1" onclick="A.paDecline(\'' + r.id + '\')">Decline</button></div></div>').join('');
+}
+function paFarmsHtml() {
+  if (!PA.farms || !PA.farms.length) return '<div class="note">No farms yet.</div>';
+  return PA.farms.map(f => {
+    const d = f.license_expires_at ? Math.ceil((new Date(f.license_expires_at).getTime() - Date.now()) / 86400000) : null;
+    const st = f.active === false ? 'Locked' : (f.license_status || 'active');
+    const pill = f.active === false ? 'r' : (f.license_status === 'trial' ? 'a' : 'g');
+    return '<div class="card"><div class="grow"><div class="t">' + esc(f.name || '(no name)') + ' <span class="pill ' + pill + '">' + esc(st) + '</span></div>' +
+      '<div class="s">' + esc(f.phone || '') + ' &middot; ' + esc(f.plan || 'small') + (d != null ? (' &middot; ' + (d >= 0 ? d + ' day(s) left' : (-d) + ' day(s) over')) : '') + '</div></div>' +
+      '<div class="row" style="gap:6px;margin-top:8px">' +
+      (f.active === false ? '<button class="btn pri" style="flex:1" onclick="A.paUnlock(\'' + f.id + '\')">Unlock</button>' : '<button class="btn" style="flex:1" onclick="A.paLock(\'' + f.id + '\')">Lock</button>') +
+      '<button class="btn" style="flex:1" onclick="A.paExtend(\'' + f.id + '\')">+1 month</button></div></div>';
+  }).join('');
+}
+function paPinHtml() {
+  return '<div class="card"><div class="t">Change admin PIN</div>' +
+    '<div class="fld"><span>New PIN (4 to 12 digits)</span><input id="paNew" type="password" inputmode="numeric" maxlength="12"></div>' +
+    '<div class="fld"><span>Repeat PIN</span><input id="paNew2" type="password" inputmode="numeric" maxlength="12"></div><div id="paPinMsg"></div>' +
+    '<button class="btn pri wide" onclick="A.paSetPin()">Save new PIN</button></div>';
+}
+async function paFarmExpiry(id) {
+  try { const r = await platformFetch('farms?id=eq.' + id + '&select=license_expires_at'); const x = r.data && r.data[0]; return x && x.license_expires_at ? new Date(x.license_expires_at) : null; } catch (e) { return null; }
+}
+async function paConfirm(reqId) {
+  const req = (PA.reqs || []).find(r => r.id === reqId); if (!req) return;
+  const cur = await paFarmExpiry(req.farm_id);
+  const base = (cur && cur.getTime() > Date.now()) ? cur.getTime() : Date.now();
+  const months = req.months || 1;
+  const newExp = new Date(base + months * 30 * 86400000).toISOString();
+  await platformFetch('farms?id=eq.' + req.farm_id, { method: 'PATCH', jsonBody: { license_expires_at: newExp, license_status: 'active', active: true, plan: req.plan || 'small' }, prefer: 'return=minimal' });
+  await platformFetch('farm_payments', { method: 'POST', jsonBody: { farm_id: req.farm_id, amount: req.amount, months: months, plan: req.plan, reference: req.mpesa_code, recorded_by: PA.name, extends_to: newExp }, prefer: 'return=minimal' });
+  await platformFetch('license_payment_requests?id=eq.' + reqId, { method: 'PATCH', jsonBody: { status: 'accepted', decided_by: PA.name, decided_at: new Date().toISOString() }, prefer: 'return=minimal' });
+  toast('Payment confirmed'); loadPlatform();
+}
+function paDecline(reqId) {
+  const ov = sheet('Decline payment', '<p class="s" style="margin-top:0">Add a short reason (optional).</p><div class="fld"><span>Reason</span><input id="paDecNote" maxlength="120" placeholder="e.g. code not found"></div><button class="btn pri wide" id="paDecGo">Decline</button>', { noFocus: true });
+  ov.querySelector('#paDecGo').onclick = async () => {
+    const note = (ov.querySelector('#paDecNote').value || '').trim() || 'Not found';
+    await platformFetch('license_payment_requests?id=eq.' + reqId, { method: 'PATCH', jsonBody: { status: 'declined', decided_by: PA.name, decided_at: new Date().toISOString(), decision_note: note }, prefer: 'return=minimal' });
+    closeAll(); toast('Declined'); loadPlatform();
+  };
+}
+async function paLock(id) {
+  await platformFetch('farms?id=eq.' + id, { method: 'PATCH', jsonBody: { active: false, license_status: 'suspended' }, prefer: 'return=minimal' });
+  toast('Farm locked'); loadPlatform();
+}
+async function paUnlock(id) {
+  const newExp = new Date(Date.now() + 30 * 86400000).toISOString();
+  await platformFetch('farms?id=eq.' + id, { method: 'PATCH', jsonBody: { active: true, license_status: 'active', license_expires_at: newExp }, prefer: 'return=minimal' });
+  toast('Farm unlocked (30 days)'); loadPlatform();
+}
+async function paExtend(id) {
+  const cur = await paFarmExpiry(id);
+  const base = (cur && cur.getTime() > Date.now()) ? cur.getTime() : Date.now();
+  const newExp = new Date(base + 30 * 86400000).toISOString();
+  await platformFetch('farms?id=eq.' + id, { method: 'PATCH', jsonBody: { license_expires_at: newExp, license_status: 'active', active: true }, prefer: 'return=minimal' });
+  toast('Extended 1 month'); loadPlatform();
+}
+async function paSetPin() {
+  const a = ($('paNew') && $('paNew').value || '').trim(), b = ($('paNew2') && $('paNew2').value || '').trim();
+  const msg = m => { const x = $('paPinMsg'); if (x) x.innerHTML = '<div class="note bad">' + esc(m) + '</div>'; };
+  if (!/^\d{4,12}$/.test(a)) return msg('PIN must be 4 to 12 digits');
+  if (a !== b) return msg('The two PINs do not match');
+  const r = await platformFetch('platform_admins?id=eq.' + PA.id, { method: 'PATCH', jsonBody: { pin: a }, prefer: 'return=minimal' });
+  if (!r.ok) return msg('Could not change PIN');
+  toast('Admin PIN changed'); PA.tab = 'pay'; render();
+}
+try { Object.assign(window.A, { platformLogin, platformClose, platformTab, paConfirm, paDecline, paLock, paUnlock, paExtend, paSetPin }); } catch (e) {}
 
 // ================= languages (English / Kiswahili / Gĩkũyũ) =================
 // Core-screen translations. The app renders in English, then this swaps visible
